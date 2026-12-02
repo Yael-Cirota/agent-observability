@@ -40,3 +40,14 @@ out.write_text(report.render(metrics), encoding="utf-8")
 print(f"4. report    {out}  ({time.time() - t0:.1f}s)\n")
 for line in report.insights(metrics):
     print("   • " + line.replace("<b>", "").replace("</b>", "").replace("<code>", "").replace("</code>", ""))
+
+# Alert: the last day's p95 is at least 2x the median p95 of the days before it.
+ALERT_FACTOR = 2
+days = metrics["daily"]
+if len(days) >= 2:
+    last = days[-1]
+    baseline = transform.percentile([d["p95_ms"] for d in days[:-1]], 50)
+    if baseline and last["p95_ms"] >= ALERT_FACTOR * baseline:
+        print(f"\n   ⚠ ALERT: p95 on {last['day']} is {last['p95_ms'] / 1000:.1f}s, "
+              f"{last['p95_ms'] / baseline:.1f}x the median of the previous {len(days) - 1} days "
+              f"({baseline / 1000:.1f}s)")
