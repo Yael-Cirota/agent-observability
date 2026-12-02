@@ -9,9 +9,9 @@ from agent.config import Clock, LIVE
 from agent.kb import KnowledgeBase
 
 # ---- settings you will measure in step 5 -------------------------------------------------------------
-SEARCH_FULL_DOCS = True       # search_docs returns whole documents, not just the matching sections
+SEARCH_FULL_DOCS = False      # search_docs returns only the matching sections, not whole documents
 SEARCH_TOP_K = 5
-PARALLEL_SLOT_LOOKUP = False  # check_service_slots asks the three branches one after another
+PARALLEL_SLOT_LOOKUP = True   # check_service_slots asks the three branches at the same time
 # -------------------------------------------------------------------------------------------------------
 
 BRANCHES = ["תל אביב", "חיפה", "באר שבע"]
