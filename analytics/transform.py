@@ -11,7 +11,14 @@ def percentile(values: list[float], p: float) -> float:
     Sort the values. The position is (n - 1) * p / 100. If it falls between two values, take the point
     between them in the same proportion. percentile([1, 2, 3, 4], 50) == 2.5. An empty list returns 0.
     """
-    raise NotImplementedError("step 4a: write percentile")
+    if not values:
+        return 0
+    xs = sorted(values)
+    pos = (len(xs) - 1) * p / 100
+    lo = int(pos)                      # the value at or just below the position
+    hi = min(lo + 1, len(xs) - 1)      # the value just above it (or the same one at the end)
+    frac = pos - lo                    # how far between them, 0..1
+    return xs[lo] + (xs[hi] - xs[lo]) * frac
 
 
 def find_loops(turn_steps: list[dict]) -> int:
@@ -20,7 +27,8 @@ def find_loops(turn_steps: list[dict]) -> int:
     A tool call is identified by args_hash (tool name + arguments). Only steps with kind == "tool" count.
     Returns 0 if the turn has no tool calls. A result of LOOP_THRESHOLD or more means the agent was looping.
     """
-    raise NotImplementedError("step 4b: write find_loops")
+    counts = Counter(s["args_hash"] for s in turn_steps if s["kind"] == "tool")
+    return max(counts.values(), default=0)
 
 
 def _t(iso: str) -> datetime:

@@ -111,7 +111,7 @@ class Agent:
             span.update(output=result.answer,
                         metadata={"steps": len(result.steps), "stopped_by_guard": result.stopped_by_guard,
                                   "cost_usd": result.cost_usd})
-            result.trace_id = span.trace_id
+            result.trace_id = self.lf.get_current_trace_id()
         return result
 
     def _loop(self, conv: Conversation) -> TurnResult:
