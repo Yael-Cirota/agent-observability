@@ -24,8 +24,27 @@
 שאילתת SQL אחת שכתבת, והתוצאה שלה:
 
 ```sql
-
+select m.content as question, count(*) as steps,
+       sum(s.kind = 'tool') as tool_calls,
+       round(sum(s.duration_ms)) as total_ms,
+       round(sum(case when s.kind = 'llm' then s.duration_ms else 0 end)) as llm_ms,
+       round(sum(case when s.kind = 'tool' then s.duration_ms else 0 end)) as tool_ms,
+       round(sum(s.cost_usd), 5) as cost_usd
+from steps s
+join messages m on m.conversation_id = s.conversation_id and m.turn = s.turn and m.role = 'user'
+group by s.conversation_id, s.turn
+order by total_ms desc limit 5;
 ```
+
+| question | steps | tool_calls | total_ms | llm_ms | tool_ms | cost_usd |
+|---|---|---|---|---|---|---|
+| פנייה: המזגן לא מקרר אחרי הטיפול | 5 | 2 | 536 | 472 | 64 | 0.0092 |
+| והאחריות על הסוללה ברכב חשמלי? | 3 | 1 | 521 | 502 | 19 | 0.0149 |
+| אני לא מרוצה מהטיפול האחרון, הרכב חזר עם אותה תקלה | 3 | 1 | 433 | 374 | 59 | 0.0066 |
+| האם יש קריאת שירות לדגם E5? | 3 | 1 | 422 | 387 | 35 | 0.0092 |
+| אני רוצה נציג | 3 | 1 | 412 | 357 | 55 | 0.0067 |
+
+השאילתה מחברת את `steps` ל־`messages` לפי שיחה ותור, כדי לראות ליד כל תור איטי את השאלה שהלקוח שאל. התור האיטי ביותר (536ms, לעומת ממוצע של כ־360ms ב־17 התורות במסד) הוא פנייה שבה הקריאה הראשונה ל־`open_ticket` נכשלה והמודל ניסה שוב: 5 צעדים במקום 3. העמודות `llm_ms` ו־`tool_ms` מראות שבכל חמשת התורות האיטיים רוב הזמן הוא המודל ולא הכלים: 2,092ms מתוך 2,324ms, כ־90%. גם בתור עם השגיאה, שני הניסיונות של `open_ticket` יחד לקחו רק 64ms, והקריאה הנוספת למודל שהשגיאה גררה היא מה שהאריך את התור. השאלה על האחריות לסוללה איטית כמעט באותה מידה אבל יקרה בהרבה ($0.0149), כי תוצאת `search_docs` נכנסה לקלט של הקריאה הבאה למודל: 3,657 טוקנים בקלט, לעומת ממוצע של כ־1,561 לקריאה.
 
 ## 3. תמונת מצב (שלב 4)
 
