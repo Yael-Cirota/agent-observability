@@ -1,21 +1,23 @@
 # דוח: ניטור סוכן השירות
 
-שם:
+שם: יעל סירוטה
 
 ## 1. מה ראיתי ב־Langfuse (שלב 2)
 
 קישורים ציבוריים לשני traces. בתוך ה־trace: התפריט ⋯ ← Make Public ← Copy share link.
 
-- קישור ל־trace עם קריאה לכלי:
-- קישור ל־trace עם שגיאה בכלי:
+- קישור ל־trace עם קריאה לכלי: https://cloud.langfuse.com/project/cmx6kfg3e0018ad0eq6j5edz2/traces/dd99737e71bf6e58ab1611f3dedba46f
+- קישור ל־trace עם שגיאה בכלי: https://cloud.langfuse.com/project/cmx6kfg3e0018ad0eq6j5edz2/traces/092fad4ae9bc2008df8e8270d1d56f77
 
 צילום מסך של session אחד עם יותר מתור אחד.
+![alt text](screenshots/image.png)
+![alt text](screenshots/image-1.png)
 
 | שאלה | תשובה |
 |---|---|
-| כמה observations יש ב־trace של שאלה על מחיר? מאילו סוגים? | |
-| מה היה הצעד הארוך ביותר ב־trace הזה, וכמה זמן לקח? | |
-| מצאי trace עם שגיאה בכלי. מה המודל עשה אחרי השגיאה? | |
+| כמה observations יש ב־trace של שאלה על מחיר? מאילו סוגים? | ב־trace של "כמה עולה OF-210?" יש 4 observations: ‏`support-turn` אחד מסוג agent (השורש של התור), שתי קריאות למודל מסוג generation (`llm-call`), וקריאה אחת לכלי מסוג tool (`get_price`). הסדר: המודל מחליט לקרוא לכלי, הכלי מחזיר מחיר, והמודל כותב את התשובה. |
+| מה היה הצעד הארוך ביותר ב־trace הזה, וכמה זמן לקח? | הקריאה הראשונה למודל, כ־220ms (השנייה לקחה כ־155ms). הכלי `get_price` לקח רק כ־8ms, כי זה חיפוש בטבלה. רוב הזמן של התור הולך על המודל, לא על הכלי. |
+| מצאי trace עם שגיאה בכלי. מה המודל עשה אחרי השגיאה? | בבקשה "אני רוצה לבטל את ההזמנה ולקבל החזר כספי", הקריאה הראשונה ל־`open_ticket` נכשלה ב־`timeout: CRM did not answer within 2.5s` (מסומנת level=ERROR). השגיאה חזרה למודל כתוצאת הכלי, המודל קרא שוב ל־`open_ticket`, הפעם זה הצליח, והוא ענה עם מספר הפנייה (T-47273). בגלל הניסיון החוזר יש ב־trace הזה 6 observations במקום 4. |
 
 ## 2. השיחות במסד (שלב 3)
 

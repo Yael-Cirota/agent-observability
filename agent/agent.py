@@ -102,7 +102,16 @@ class Agent:
     def run_turn(self, conv: Conversation, user_text: str) -> TurnResult:
         conv.turns += 1
         conv.messages.append({"role": "user", "content": user_text})
-        result = self._loop(conv)   # TODO step 2a: a trace for the turn (see README)
+        # 2a: the root observation of the trace = one turn. propagate_attributes copies user, session and
+        # version onto every observation created inside the block (LLM calls and tools too).
+        with self.lf.start_as_current_observation(as_type="agent", name="support-turn", input=user_text) as span:
+            with propagate_attributes(user_id=conv.user_id, session_id=conv.id, version=self.release,
+                                      metadata={"channel": conv.channel, "turn": str(conv.turns)}):
+                result = self._loop(conv)
+            span.update(output=result.answer,
+                        metadata={"steps": len(result.steps), "stopped_by_guard": result.stopped_by_guard,
+                                  "cost_usd": result.cost_usd})
+            result.trace_id = span.trace_id
         return result
 
     def _loop(self, conv: Conversation) -> TurnResult:
@@ -137,14 +146,21 @@ class Agent:
         t0 = self.clock.now()
         step = Step(kind="llm", name=self.llm.model, started_at=t0, duration_ms=0, n_messages=len(conv.messages))
         self._steps.append(step)
-        resp = self.llm.complete(SYSTEM, conv.messages, TOOLS, cache=PROMPT_CACHING)
-        u = resp.usage
-        step.output, step.usage, step.ttft = resp.content, u, resp.ttft
-        step.duration_ms = round((self.clock.now() - t0) * 1000, 1)
-        step.input_tokens = u["input"] + u.get("cache_read_input_tokens", 0) + u.get("cache_creation_input_tokens", 0)
-        step.output_tokens = u["output"]
-        step.cache_read_tokens = u.get("cache_read_input_tokens", 0)
-        step.cost_usd = cost_details(resp.model, u)["total"]
+        # 2b: one generation per model call, with the model, token usage and cost.
+        with self.lf.start_as_current_observation(as_type="generation", name="llm-call", model=self.llm.model,
+                                                  input=conv.messages) as gen:
+            resp = self.llm.complete(SYSTEM, conv.messages, TOOLS, cache=PROMPT_CACHING)
+            u = resp.usage
+            step.output, step.usage, step.ttft = resp.content, u, resp.ttft
+            step.duration_ms = round((self.clock.now() - t0) * 1000, 1)
+            step.input_tokens = (u["input"] + u.get("cache_read_input_tokens", 0)
+                                 + u.get("cache_creation_input_tokens", 0))
+            step.output_tokens = u["output"]
+            step.cache_read_tokens = u.get("cache_read_input_tokens", 0)
+            costs = cost_details(resp.model, u)
+            step.cost_usd = costs["total"]
+            gen.update(output=resp.content, model=resp.model, usage_details=u,
+                       cost_details=costs, metadata={"ttft": resp.ttft})
         return resp
 
     def _exec_tool(self, name: str, args: dict) -> tuple[str, str]:
@@ -158,11 +174,17 @@ class Agent:
         t0 = self.clock.now()
         step = Step(kind="tool", name=name, started_at=t0, duration_ms=0, args=args_json, args_hash=key)
         self._steps.append(step)
-        try:
-            output, error = run_tool(self.tool_ctx, name, args), ""
-        except ToolError as e:
-            output, error = f"error: {e}", str(e)
-            self._failures[key] = self._failures.get(key, 0) + 1
+        # 2c: one tool observation per tool call; a failed call is marked level="ERROR".
+        with self.lf.start_as_current_observation(as_type="tool", name=name, input=args) as obs:
+            try:
+                output, error = run_tool(self.tool_ctx, name, args), ""
+            except ToolError as e:
+                output, error = f"error: {e}", str(e)
+                self._failures[key] = self._failures.get(key, 0) + 1
+            if error:
+                obs.update(output=output, level="ERROR", status_message=error)
+            else:
+                obs.update(output=output)
         step.duration_ms = round((self.clock.now() - t0) * 1000, 1)
         step.output = output
         if error:
