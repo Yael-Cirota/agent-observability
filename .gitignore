@@ -1,0 +1,12 @@
+# Secrets
+.env
+
+# Generated output (databases, spans, reports)
+runs/*
+!runs/.keep
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
