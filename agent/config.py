@@ -22,8 +22,9 @@ def load_env(path: Path = ROOT / ".env") -> None:
 
 load_env()
 
-LLM_BACKEND = os.environ.get("LLM_BACKEND", "sim")           # sim | anthropic
+LLM_BACKEND = os.environ.get("LLM_BACKEND", "sim")           # sim | anthropic | openai
 MODEL = os.environ.get("AGENT_MODEL", "claude-sonnet-5-5")
+OPENAI_MODEL = os.environ.get("OPENAI_MODEL", "gpt-6.2-sol")  # used only with LLM_BACKEND=openai
 SIM_SPEED = float(os.environ.get("SIM_SPEED", "1"))          # 1 = real waits; 0.1 = ten times faster
 RELEASE = os.environ.get("AGENT_RELEASE", "v1.3")
 DEFAULT_DB = ROOT / "runs" / "agent.db"

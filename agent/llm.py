@@ -3,6 +3,7 @@
 - SimLLM: a simulated model. No key, no cost. It picks tools by simple rules, but its token counts,
   waits and mistakes (retrying a failing tool again and again) behave like a real agent's.
 - ClaudeLLM: the real Claude API (LLM_BACKEND=anthropic, needs ANTHROPIC_API_KEY).
+- OpenAILLM: the real OpenAI API (LLM_BACKEND=openai, needs OPENAI_API_KEY).
 
 Both return an LLMResponse whose usage uses Langfuse's keys: input, output, cache_read_input_tokens,
 cache_creation_input_tokens.
@@ -12,7 +13,7 @@ import random
 import re
 from dataclasses import dataclass
 
-from agent.config import Clock, LIVE, MODEL
+from agent.config import Clock, LIVE, MODEL, OPENAI_MODEL
 from agent.tools import MODEL_CODE, WARNING_CODE
 
 
@@ -216,7 +217,76 @@ class ClaudeLLM:
         return LLMResponse(content, usage, resp.stop_reason, resp.model)
 
 
+# ----------------------------------------------------------------------------------------------------------
+class OpenAILLM:
+    """The real OpenAI API (LLM_BACKEND=openai, needs OPENAI_API_KEY). The agent speaks in Claude-style blocks,
+    so this class translates the messages and tools to OpenAI's format and the answer back."""
+
+    def __init__(self, model: str = OPENAI_MODEL):
+        import openai
+        self.client = openai.OpenAI()           # reads OPENAI_API_KEY
+        self.model = model
+
+    @staticmethod
+    def _tools(tools: list[dict]) -> list[dict]:
+        # strict=False: our schemas have optional fields, which strict mode does not allow.
+        return [{"type": "function", "name": t["name"], "description": t.get("description", ""),
+                 "parameters": t["input_schema"], "strict": False} for t in tools]
+
+    @staticmethod
+    def _input(messages: list[dict]) -> list[dict]:
+        """Claude-style messages -> Responses API input items."""
+        out = []
+        for m in messages:
+            if isinstance(m["content"], str):
+                out.append({"role": m["role"], "content": m["content"]})
+                continue
+            for b in m["content"]:
+                kind = b.get("type")
+                if kind == "text" and b.get("text"):
+                    out.append({"role": m["role"], "content": b["text"]})
+                elif kind == "tool_use":
+                    out.append({"type": "function_call", "call_id": b["id"], "name": b["name"],
+                                "arguments": json.dumps(b["input"], ensure_ascii=False)})
+                elif kind == "tool_result":
+                    c = b["content"] if isinstance(b["content"], str) else json.dumps(b["content"], ensure_ascii=False)
+                    out.append({"type": "function_call_output", "call_id": b["tool_use_id"], "output": c})
+        return out
+
+    def complete(self, system: str, messages: list[dict], tools: list[dict], cache: bool = False) -> LLMResponse:
+        # OpenAI caches long prompt prefixes automatically, so `cache` needs no flag here.
+        # The Responses API, because Chat Completions does not allow function tools with reasoning on gpt-6.2-sol.
+        resp = self.client.responses.create(
+            model=self.model, instructions=system + SYSTEM_SUFFIX_FOR_CLAUDE, input=self._input(messages),
+            tools=self._tools(tools), reasoning={"effort": "low"}, max_output_tokens=4000,
+        )
+        content = []
+        for item in resp.output:
+            if item.type == "message":
+                text = "".join(c.text for c in item.content if getattr(c, "type", "") == "output_text")
+                if text:
+                    content.append({"type": "text", "text": text})
+            elif item.type == "function_call":
+                try:
+                    args = json.loads(item.arguments or "{}")
+                except json.JSONDecodeError:
+                    args = {}
+                content.append({"type": "tool_use", "id": item.call_id, "name": item.name, "input": args})
+        if not content:
+            content = [{"type": "text", "text": "מצטערת, לא אוכל לעזור בבקשה הזו."}]
+
+        u = resp.usage                          # output_tokens includes the hidden reasoning tokens
+        cached = getattr(getattr(u, "input_tokens_details", None), "cached_tokens", 0) or 0
+        usage = {"input": u.input_tokens - cached, "output": u.output_tokens}
+        if cached:
+            usage["cache_read_input_tokens"] = cached
+        stop = "tool_use" if any(b["type"] == "tool_use" for b in content) else "end_turn"
+        return LLMResponse(content, usage, stop, resp.model)
+
+
 def make_llm(backend: str, clock: Clock = LIVE, rng: random.Random | None = None):
     if backend == "anthropic":
         return ClaudeLLM()
+    if backend == "openai":
+        return OpenAILLM()
     return SimLLM(clock=clock, rng=rng)

@@ -48,6 +48,11 @@ print("\nModel")
 if LLM_BACKEND == "anthropic":
     line(importlib.util.find_spec("anthropic") is not None, "anthropic package", "pip install anthropic")
     line(bool(os.environ.get("ANTHROPIC_API_KEY")), "ANTHROPIC_API_KEY is set", "set it in the terminal or in .env")
+elif LLM_BACKEND == "openai":
+    from agent.config import OPENAI_MODEL
+    line(importlib.util.find_spec("openai") is not None, "openai package", "pip install openai")
+    line(bool(os.environ.get("OPENAI_API_KEY")), "OPENAI_API_KEY is set", "set it in the terminal or in .env")
+    print(f"      model: {OPENAI_MODEL}")
 else:
     print("  · LLM_BACKEND=sim: the simulated model. No key and no cost.")
 

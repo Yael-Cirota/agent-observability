@@ -1,3 +1,5 @@
 langfuse>=4,<6
 # only with LLM_BACKEND=anthropic:
 anthropic
+# only with LLM_BACKEND=openai:
+openai
